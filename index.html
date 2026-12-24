@@ -1482,7 +1482,7 @@ let t0=0;sp.querySelector('#vs').onclick=e=>{const o=sp.querySelector('#vo'),b=e
 // Moje fotomísta
 const spots=panel('Moje fotomísta','<p>Ukládá se jen v tomto prohlížeči.</p><input id="mn" maxlength="40" placeholder="Název místa" aria-label="Název místa"><button class="p" id="ma">Uložit, kde stojím</button><div id="ml"></div>');
 const draw=()=>{spots.querySelector('#ml').innerHTML=get('spots',[]).map((s,i)=>`<p><b>${esc(s.n)}</b> <a class="btn" target="_blank" rel="noopener" href="https://mapy.cz/turisticka?q=${+s.a},${+s.o}">Mapa</a> <button data-sd="${i}">Smazat</button></p>`).join('')||'<p>Zatím žádné místo.</p>'};draw();
-spots.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id=='ma'){if(!navigator.geolocation)return toast('Poloha není dostupná.');navigator.geolocation.getCurrentPosition(p=>{set('spots',[...get('spots',[]),{n:spots.querySelector('#mn').value.trim()||'Fotomísto',a:p.coords.latitude.toFixed(5),o:p.coords.longitude.toFixed(5)}]);spots.querySelector('#mn').value='';draw()},()=>toast('Povol přístup k poloze.'))}if('sd'in b.dataset){const a=get('spots',[]);a.splice(b.dataset.sd,1);set('spots',a);draw()}};
+spots.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id=='ma'){if(!navigator.geolocation)return toast('Poloha není dostupná.');navigator.geolocation.getCurrentPosition(p=>{if(window.agRevoked)return;set('spots',[...get('spots',[]),{n:spots.querySelector('#mn').value.trim()||'Fotomísto',a:p.coords.latitude.toFixed(5),o:p.coords.longitude.toFixed(5)}]);spots.querySelector('#mn').value='';draw()},()=>toast('Povol přístup k poloze.'))}if('sd'in b.dataset){const a=get('spots',[]);a.splice(b.dataset.sd,1);set('spots',a);draw()}};
 // Kvíz ze slovníčku
 const words=[...sec.querySelectorAll('details')].map(d=>[d.querySelector('summary').textContent,d.querySelector('p').textContent]);
 const quiz=panel('Šoto kvíz','<p id="kq"></p><div id="ka"></div><p id="ks" aria-live="polite"></p>');let streak=0,right;
@@ -1502,4 +1502,540 @@ ex.onclick=()=>{if(!catches.length)return toast('Deník je prázdný.');const c=
 </script>
 <style>body[data-p=top] .gal figure:nth-child(n+8){display:none}.more-foto{margin-top:14px}body:not([data-p=top]) .more-foto{display:none}</style>
 <script>{const g=$('.gal');if(!g.parentNode.querySelector('a[href="#foto"]'))g.insertAdjacentHTML('afterend',`<a class="btn more-foto" href="#foto">${t('Všechny fotky','All photos')} (${PHOTOS.length})</a>`);const d=$('[data-go]');if(d)d.parentNode.style.flexWrap='wrap'}</script>
+<style>
+.ag{--in:16px;background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:6px;max-width:348px;margin:auto;text-align:left}
+.ag-h{display:flex;align-items:center;gap:12px;padding:12px 12px 14px 9px}.ag-art{position:relative;width:50px;height:50px;flex:none}.ag-art svg{width:50px;height:50px;color:#ffb020;transform:rotate(-5deg);transition:.32s cubic-bezier(.3,1.4,.5,1)}
+.ag-art .pp,.ag-art .fr{transition:transform .32s cubic-bezier(.3,1.4,.5,1);transform-origin:26px 46px}.ag[data-s=session] .pp{transform:translateY(-5px) rotate(7deg)}.ag[data-s=session] .fr{transform:scaleY(.91)}.ag.done .fr{transform:scaleY(1.2)}.ag.done .pp{transform:translateY(2px)}.ag.done svg{transform:none}
+.ag-seal{position:absolute;right:-2px;bottom:1px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font:700 14px system-ui;box-shadow:0 0 0 3px var(--bg);transform:scale(0);transition:transform .32s cubic-bezier(.3,1.6,.5,1)}.ag.done .ag-seal{transform:scale(1)}
+.ag-c{flex:1;min-width:0;font-size:13px;color:var(--mut)}.ag-c b{display:block;font-size:15px;color:var(--ink)}
+.ag button{min-height:42px;border-radius:var(--in);font-size:14px;transform:none}.ag button:active{transform:scale(.965)!important}
+.ag-b{display:grid;grid-template-rows:1fr;transition:grid-template-rows .32s,opacity .18s}.ag-b>div{overflow:hidden;min-height:0}.ag.done .ag-b{grid-template-rows:0fr;opacity:0}
+.ag-sw,.ag-a{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ag-sw{position:relative;gap:0;padding:4px;background:var(--line);border-radius:var(--in);margin-bottom:6px}.ag-sw i{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);background:var(--card);border-radius:12px;transition:transform .32s cubic-bezier(.3,1.3,.5,1)}.ag[data-s=session] .ag-sw i{transform:translateX(100%)}
+.ag-sw button{position:relative;background:none;border:0;min-height:36px}.ag [data-ag=allow]{background:var(--ink);color:var(--bg);border:0}.ag [data-ag=undo]{display:none;min-width:44px;padding:0}.ag.done.rev [data-ag=undo]{display:inline-flex}
+</style>
+<script>
+(()=>{
+const KEY='ag_geo';let pass=false;
+const sess=v=>{try{if(v===undefined)return sessionStorage.getItem(KEY);v?sessionStorage.setItem(KEY,'1'):sessionStorage.removeItem(KEY)}catch{return null}};
+function gate({title,desc,scoped=true,reversible=true,allow,undo}){
+dialog(`<div class="ag ${reversible?'rev':''}" data-s="once" role="group" aria-label="${title}"><div class="ag-h"><div class="ag-art" aria-hidden="true"><svg viewBox="0 0 52 52"><path fill="currentColor" d="M4 13a5 5 0 015-5h10c4 0 4 5 8 5h16a5 5 0 015 5v21a5 5 0 01-5 5H9a5 5 0 01-5-5Z"/><g class="pp"><rect x="10" y="15" width="33" height="23" rx="3" fill="#fff"/><path d="M15 21h12m-12 4h19" stroke="#cbcbd0" stroke-linecap="round"/></g><path class="fr" fill="currentColor" d="M3 25a4 4 0 014-4h13c4 0 4-3 8-3h17a4 4 0 014 4l-1.6 17a6 6 0 01-6 5H10.6a6 6 0 01-6-5Z"/></svg><span class="ag-seal"></span></div><div class="ag-c" role="status"><b>${title}</b><span>${desc}</span></div><button type="button" data-ag="undo" aria-label="${t('Vzít zpět','Undo')}">↶</button></div><div class="ag-b"><div>${scoped?`<div class="ag-sw" role="radiogroup" aria-label="${t('Doba povolení','Access duration')}"><i></i><button type="button" role="radio" aria-checked="true" data-ag="once">${t('Jen jednou','Just once')}</button><button type="button" role="radio" aria-checked="false" data-ag="session">${t('Po dobu návštěvy','This session')}</button></div>`:''}<div class="ag-a"><button type="button" data-ag="deny">${t('Zamítnout','Deny')}</button><button type="button" data-ag="allow">${t('Povolit','Allow')}</button></div></div></div></div>`);
+const g=$('#dlg .ag'),head=g.querySelector('.ag-c b'),sub=g.querySelector('.ag-c span'),seal=g.querySelector('.ag-seal'),body=g.querySelector('.ag-b');
+g.onclick=e=>{const b=e.target.closest('[data-ag]');if(!b)return;const a=b.dataset.ag;
+if(a=='once'||a=='session'){g.dataset.s=a;g.querySelectorAll('[role=radio]').forEach(r=>r.setAttribute('aria-checked',r==b));return}
+if(a=='undo'){undo?.();g.classList.remove('done');body.inert=false;head.textContent=title;sub.textContent=desc;g.querySelector('[data-ag=deny]').focus();return}
+const ok=a=='allow',s=g.dataset.s;g.classList.add('done');body.inert=true;seal.textContent=ok?'✓':'✕';seal.style.background=ok?'#149766':'#df554e';
+head.textContent=ok?t('Povoleno','Access allowed'):t('Zamítnuto','Access denied');sub.textContent=!ok?t('Nic se nestalo.','No access granted.'):s=='session'?t('Do zavření této karty','Until this tab closes'):t('Jen pro tento požadavek','For this request only');
+if(ok)allow?.(s);if(reversible)g.querySelector('[data-ag=undo]').focus()}}
+addEventListener('click',e=>{const b=e.target.closest('#ma,[data-wipe]');if(!b)return;
+if(b.id=='ma'){window.agRevoked=false;if(pass||sess())return;e.stopImmediatePropagation();const before=get('spots',[]).length;
+gate({title:t('Použít tvou polohu?','Use your location?'),desc:t('Uloží fotomísto jen v tomto prohlížeči.','Saves a photo spot in this browser only.'),
+allow:s=>{if(s=='session')sess(true);window.agRevoked=false;pass=true;b.click();pass=false},
+undo:()=>{sess(false);window.agRevoked=true;if(get('spots',[]).length>before)document.querySelector(`[data-sd="${before}"]`)?.click()}})}
+else{e.stopImmediatePropagation();gate({title:t('Smazat moje data?','Delete my data?'),desc:t('Deník, místa a nastavení z tohoto prohlížeče. Nejde to vrátit.','Log, spots and settings in this browser. This cannot be undone.'),scoped:false,reversible:false,allow:()=>{localStorage.clear();sess(false);location.reload()}})}},true);
+})();
+</script>
+<style>
+html,body{overflow-x:clip}.sc{overflow:visible!important}.snow-cap__canvas{position:absolute;z-index:1;pointer-events:none;max-width:none}
+.lights{display:none;justify-content:space-around;height:18px;pointer-events:none;background:linear-gradient(#2f6b45,#2f6b45) top/100% 2px no-repeat}
+.lights span{width:8px;height:12px;margin-top:2px;border-radius:50% 50% 50% 50%/40% 40% 60% 60%;background:var(--b);box-shadow:0 0 8px var(--b);animation:tw 1.8s ease-in-out infinite alternate;animation-delay:var(--d)}
+@keyframes tw{to{opacity:.4;box-shadow:none}}
+header .lights{position:absolute;left:0;right:0;top:100%;margin-top:1px}
+html.xmas .lights{display:flex}html.calm .lights span{animation:none}
+.wl{max-width:520px;margin:18px auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.wl input{flex:1;min-width:200px;padding:10px;border-radius:8px;border:1px solid #ffffff55;background:#ffffff14;color:#fff;font:inherit}.wl p,.wl small{width:100%}footer .wl button{background:#ffb020;color:#0b1c36;text-decoration:none;padding:8px 18px;border-radius:8px}
+</style>
+<script>
+(()=>{
+const STEP = 2;
+const SIDE = 48;
+const RISE = 64;
+const FALL = 130;
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+const smooth = (edge0, edge1, value) => {
+  const t = clamp((value - edge0) / Math.max(1e-4, edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+const hash = value => {
+  const s = Math.sin(value * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+const fade = (hex, alpha) => {
+  const raw = hex.trim().replace('#', '');
+  const full =
+    raw.length === 3
+      ? raw
+          .split('')
+          .map(char => char + char)
+          .join('')
+      : raw;
+  if (!/^[0-9a-f]{6}$/i.test(full)) return `rgba(255, 255, 255, ${alpha})`;
+  const value = parseInt(full, 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+};
+
+const noise = value => {
+  const cell = Math.floor(value);
+  const t = value - cell;
+  const eased = t * t * (3 - 2 * t);
+  return hash(cell) * (1 - eased) + hash(cell + 1) * eased;
+};
+
+function snowCap(host,canvas,{depth=8,cover=1,buildTime=5,overhang=2,lumpiness=0.5,variation=1,color='#ffffff',shade,theme='dark',flakes=true,trigger='hover',gravity=1,scatter=1,reach=22,radius,disabled=false}={}){
+const clearRef={current:null};
+    
+    
+    const context = canvas?.getContext('2d');
+    if (!host || !canvas || !context) return undefined;
+    const target = host;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const pale = theme === 'light';
+    const tint = shade ?? (pale ? '#b9c7de' : '#a8badb');
+    const soft = pale ? 'rgba(46, 68, 118, 0.5)' : 'rgba(0, 0, 0, 0.4)';
+    const maxDepth = Math.max(0, depth);
+
+    let width = 0;
+    let height = 0;
+    let ratio = 1;
+    let count = 0;
+    let heights = new Float32Array(0);
+    let full = new Float32Array(0);
+    let base = new Float32Array(0);
+    let lip = new Float32Array(0);
+    let area = 0;
+    let pieces = [];
+    let falling = [];
+    let frame = 0;
+    let last = 0;
+    let hovered = false;
+    let visible = true;
+    let building = false;
+    let buildAt = Infinity;
+    let spawn = 0;
+    let carry = 0;
+    let pointerX = 0;
+    let pointerTime = 0;
+    let pointerSpeed = 0;
+
+    const layout = keep => {
+      const box = target.getBoundingClientRect();
+      const hostBox = host.getBoundingClientRect();
+      width = Math.max(1, box.width);
+      height = Math.max(1, box.height);
+      ratio = Math.min(2, window.devicePixelRatio || 1);
+      const corner = Math.min(
+        radius ?? (parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0),
+        width / 2,
+        height / 2
+      );
+      canvas.style.left = `${box.left - hostBox.left - SIDE}px`;
+      canvas.style.top = `${box.top - hostBox.top - RISE}px`;
+      canvas.style.width = `${width + SIDE * 2}px`;
+      canvas.style.height = `${height + RISE + FALL}px`;
+      canvas.width = Math.round((width + SIDE * 2) * ratio);
+      canvas.height = Math.round((height + RISE + FALL) * ratio);
+      count = Math.max(2, Math.ceil(width / STEP) + 1);
+      heights = new Float32Array(count);
+      full = new Float32Array(count);
+      base = new Float32Array(count);
+      lip = new Float32Array(count);
+      area = 0;
+      const rough = clamp(lumpiness, 0, 1);
+      for (let i = 0; i < count; i++) {
+        const x = Math.min(width, i * STEP);
+        const edge = Math.min(x, width - x);
+        const inset = corner - edge;
+        base[i] = inset > 0 ? corner - Math.sqrt(Math.max(0, corner * corner - inset * inset)) : 0;
+        const reach = clamp((edge - corner * 0.22) / (corner * 0.5 + 10), 0, 1);
+        const taper = Math.sqrt(1 - (1 - reach) * (1 - reach));
+        const lumps = noise(x / 62 + variation * 17.3) * 0.6 + noise(x / 24 + variation * 5.1) * 0.4;
+        const crown = 0.9 + 0.1 * Math.sin((Math.PI * x) / width);
+        full[i] = maxDepth * taper * crown * (1 - rough * 0.7 * (1 - lumps));
+        lip[i] = Math.max(0, overhang) * taper * Math.pow(noise(x / 17 + variation * 91.7), 1.6);
+        heights[i] = full[i] * keep;
+        area += full[i] * STEP;
+      }
+    };
+
+    const coverage = () => {
+      let have = 0;
+      for (let i = 0; i < count; i++) have += heights[i] * STEP;
+      return area > 0 ? have / area : 1;
+    };
+
+    const draw = () => {
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.clearRect(0, 0, width + SIDE * 2, height + RISE + FALL);
+      context.translate(SIDE, RISE);
+      const gradient = context.createLinearGradient(0, -maxDepth, 0, overhang + 2);
+      gradient.addColorStop(0, fade(color, pale ? 0.96 : 1));
+      gradient.addColorStop(pale ? 0.62 : 0.68, fade(color, pale ? 0.84 : 1));
+      gradient.addColorStop(1, fade(color, pale ? 0.1 : 0));
+      let i = 0;
+      while (i < count) {
+        while (i < count && heights[i] < 0.12) i++;
+        const from = i;
+        while (i < count && heights[i] >= 0.12) i++;
+        const to = i - 1;
+        if (to <= from) continue;
+        const outline = new Path2D();
+        const crest = new Path2D();
+        outline.moveTo(from * STEP, base[from]);
+        crest.moveTo(from * STEP, base[from]);
+        for (let k = from; k <= to; k++) {
+          outline.lineTo(k * STEP, base[k] - heights[k]);
+          crest.lineTo(k * STEP, base[k] - heights[k]);
+        }
+        for (let k = to; k >= from; k--) {
+          outline.lineTo(k * STEP, base[k] + lip[k] * clamp(heights[k] / 2.5, 0, 1));
+        }
+        outline.closePath();
+        context.fillStyle = tint;
+        context.shadowColor = soft;
+        context.shadowBlur = pale ? 4 : 6;
+        context.shadowOffsetY = pale ? 0.5 : 2;
+        context.fill(outline);
+        context.shadowColor = 'transparent';
+        context.shadowBlur = 0;
+        context.shadowOffsetY = 0;
+        context.fillStyle = gradient;
+        context.fill(outline);
+        if (!pale) {
+          context.shadowColor = 'rgba(255, 255, 255, 0.5)';
+          context.shadowBlur = 2.5;
+        }
+        context.strokeStyle = color;
+        context.lineWidth = 1.2;
+        context.lineJoin = 'round';
+        context.stroke(crest);
+      }
+      context.shadowColor = 'transparent';
+      context.shadowBlur = 0;
+      context.shadowOffsetY = 0;
+      const speck = pale ? tint : color;
+      context.fillStyle = speck;
+      falling.forEach(flake => {
+        context.globalAlpha = clamp((flake.y + RISE) / 18, 0, 1) * clamp(1 - (flake.y - 4) / 26, 0, 1) * 0.85;
+        context.beginPath();
+        context.arc(flake.x + Math.sin(flake.phase) * flake.sway, flake.y, flake.size, 0, Math.PI * 2);
+        context.fill();
+      });
+      pieces.forEach(piece => {
+        const fade = clamp(1 - (piece.y - height - FALL * 0.45) / (FALL * 0.5), 0, 1);
+        const alpha = piece.dust ? clamp(1 - piece.age / piece.life, 0, 1) * 0.7 : fade;
+        if (alpha <= 0) return;
+        context.globalAlpha = alpha;
+        context.fillStyle = piece.dust ? speck : color;
+        if (!piece.dust) {
+          context.shadowColor = soft;
+          context.shadowBlur = 3;
+          context.shadowOffsetY = 1;
+        }
+        context.beginPath();
+        context.ellipse(piece.x, piece.y, piece.size, piece.size * piece.squash, piece.turn, 0, Math.PI * 2);
+        context.fill();
+        context.shadowColor = 'transparent';
+        context.shadowBlur = 0;
+        context.shadowOffsetY = 0;
+      });
+      context.globalAlpha = 1;
+    };
+
+    const shed = (index, origin, amount, push) => {
+      const x = index * STEP;
+      const top = heights[index];
+      const away = x === origin ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(x - origin);
+      carry += amount * STEP;
+      while (carry > 0) {
+        const size = Math.random() < 0.12 ? 3 + Math.random() * 1.8 : 1.2 + Math.random() * 1.6;
+        carry -= size * size * Math.PI * 1.15;
+        pieces.push({
+          x: x + (Math.random() - 0.5) * STEP * 2,
+          y: base[index] - top + Math.random() * amount,
+          vx:
+            away * (6 + Math.random() * 34) * scatter + push * (0.5 + Math.random() * 0.5) + (Math.random() - 0.5) * 16,
+          vy: -(4 + Math.random() * 36),
+          size,
+          squash: 0.62 + Math.random() * 0.38,
+          turn: Math.random() * Math.PI,
+          age: 0,
+          life: 3,
+          dust: false
+        });
+        if (Math.random() < 0.55) {
+          pieces.push({
+            x: x + (Math.random() - 0.5) * 6,
+            y: base[index] - top + Math.random() * amount,
+            vx: away * (8 + Math.random() * 46) * scatter + push * 0.4,
+            vy: -(6 + Math.random() * 40),
+            size: 0.5 + Math.random() * 0.6,
+            squash: 1,
+            turn: 0,
+            age: 0,
+            life: 0.7 + Math.random() * 0.9,
+            dust: true
+          });
+        }
+      }
+    };
+
+    const tick = now => {
+      const elapsed = clamp((now - last) / 1000, 0, 0.04);
+      last = now;
+
+      if (!building && !hovered && visible && now >= buildAt) {
+        building = true;
+        buildAt = Infinity;
+      }
+      if (building) {
+        const done = coverage();
+        if (hovered || !visible) building = false;
+        else if (done >= 0.985) {
+          building = false;
+          for (let i = 0; i < count; i++) heights[i] = full[i];
+        } else {
+          if (flakes) {
+            spawn += elapsed * clamp(width / 8, 6, 60) * Math.max(0.12, 1 - done);
+            while (spawn >= 1) {
+              spawn -= 1;
+              let x = Math.random() * width;
+              for (let tries = 0; tries < 5; tries++) {
+                const index = clamp(Math.round(x / STEP), 0, count - 1);
+                if (full[index] - heights[index] > 0.3) break;
+                x = Math.random() * width;
+              }
+              falling.push({
+                x,
+                y: -RISE + 2,
+                speed: 46 + Math.random() * 40,
+                sway: 2 + Math.random() * 5,
+                phase: Math.random() * Math.PI * 2,
+                size: 0.7 + Math.random() * 0.8
+              });
+            }
+          }
+          const add = (maxDepth * elapsed) / Math.max(0.5, buildTime);
+          for (let i = 0; i < count; i++) {
+            const room = full[i] - heights[i];
+            if (room > 0) heights[i] += Math.min(room, add * (0.4 + 1.2 * noise(i * 0.31 + now * 0.0011)));
+          }
+        }
+      }
+
+      falling = falling.filter(flake => {
+        flake.y += flake.speed * elapsed;
+        flake.phase += elapsed * 1.6;
+        const index = clamp(Math.round(flake.x / STEP), 0, count - 1);
+        return flake.y < base[index] - heights[index] + (full[index] > 0.5 ? 0 : 30);
+      });
+
+      pieces = pieces.filter(piece => {
+        piece.age += elapsed;
+        const pull = (piece.dust ? 240 : 1250) * gravity;
+        const drag = piece.dust ? 2.6 : 0.5;
+        piece.vy += pull * elapsed;
+        piece.vx *= Math.exp(-drag * elapsed);
+        piece.vy *= Math.exp(-drag * elapsed);
+        piece.x += piece.vx * elapsed;
+        piece.y += piece.vy * elapsed;
+        return piece.dust ? piece.age < piece.life : piece.y < height + FALL;
+      });
+
+      draw();
+      if (building || falling.length || pieces.length || buildAt !== Infinity) {
+        frame = requestAnimationFrame(tick);
+      } else frame = 0;
+    };
+
+    const wake = () => {
+      if (frame) return;
+      last = performance.now();
+      frame = requestAnimationFrame(tick);
+    };
+
+    const brush = (clientX, push) => {
+      if (disabled || reduce) return;
+      const box = target.getBoundingClientRect();
+      const x = clamp(clientX - box.left, 0, width);
+      const span = Math.max(4, reach);
+      const from = Math.max(0, Math.floor((x - span) / STEP));
+      const to = Math.min(count - 1, Math.ceil((x + span) / STEP));
+      let moved = false;
+      for (let i = from; i <= to; i++) {
+        const stay = full[i] * smooth(0.45, 1, Math.abs(i * STEP - x) / span);
+        const amount = heights[i] - stay;
+        if (amount < 0.15) continue;
+        shed(i, x, amount, push);
+        heights[i] = stay;
+        moved = true;
+      }
+      if (!moved) return;
+      building = false;
+      if (coverage() < 0.02) clearRef.current?.();
+      wake();
+    };
+
+    const rest = delay => {
+      if (reduce || disabled) return;
+      buildAt = performance.now() + delay;
+      wake();
+    };
+
+    const follow = event => {
+      const gap = event.timeStamp - pointerTime;
+      const speed = gap > 0 && gap < 120 ? ((event.clientX - pointerX) / gap) * 1000 : 0;
+      pointerSpeed = pointerSpeed * 0.4 + speed * 0.6;
+      pointerX = event.clientX;
+      pointerTime = event.timeStamp;
+    };
+
+    const onEnter = event => {
+      hovered = true;
+      buildAt = Infinity;
+      pointerSpeed = 0;
+      pointerX = event.clientX;
+      pointerTime = event.timeStamp;
+      if (trigger === 'hover') brush(event.clientX, 0);
+    };
+    const onMove = event => {
+      follow(event);
+      if (trigger !== 'hover') return;
+      if (event.pointerType === 'mouse' || event.buttons) brush(event.clientX, clamp(pointerSpeed * 0.22, -150, 150));
+    };
+    const onLeave = () => {
+      hovered = false;
+      if (coverage() < 0.985) rest(900);
+    };
+    const onDown = event => {
+      if (trigger !== 'none') brush(event.clientX, 0);
+      if (event.pointerType !== 'mouse') {
+        hovered = false;
+        rest(1600);
+      }
+    };
+
+    layout(clamp(cover, 0, 1));
+    draw();
+    if (cover < 1) rest(400);
+
+    const resizer = new ResizeObserver(() => {
+      const kept = coverage();
+      layout(kept);
+      draw();
+    });
+    resizer.observe(target);
+    const watcher = new IntersectionObserver(entries => {
+      visible = entries[entries.length - 1].isIntersecting;
+      if (visible && coverage() < 0.985 && !hovered) rest(300);
+    });
+    watcher.observe(target);
+    host.addEventListener('pointerenter', onEnter);
+    host.addEventListener('pointermove', onMove);
+    host.addEventListener('pointerleave', onLeave);
+    host.addEventListener('pointerdown', onDown);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      resizer.disconnect();
+      watcher.disconnect();
+      host.removeEventListener('pointerenter', onEnter);
+      host.removeEventListener('pointermove', onMove);
+      host.removeEventListener('pointerleave', onLeave);
+      host.removeEventListener('pointerdown', onDown);
+    };
+}
+const h=document.documentElement,live=new Map;
+const season=()=>{const d=new Date;return d.getMonth()==11||(d.getMonth()==0&&d.getDate()<=6)};
+const on=()=>get('o_xmas',season());
+const SEL='.hero .btn,button.p,a.btn.p,#login,#open';
+function detach(el){const v=live.get(el);if(!v)return;v.stop?.();v.canvas.remove();el.classList.remove('sc');live.delete(el)}
+function sync(){
+for(const[el,v]of live)if(!on()||!el.isConnected||!v.canvas.isConnected||!el.offsetWidth)detach(el);
+if(!on())return;
+document.querySelectorAll(SEL).forEach(el=>{if(live.has(el)||!el.offsetWidth||live.size>=24)return;
+if(getComputedStyle(el).position=='static')el.style.position='relative';el.classList.add('sc');
+const canvas=document.createElement('canvas');canvas.className='snow-cap__canvas';canvas.setAttribute('aria-hidden','true');el.append(canvas);
+live.set(el,{canvas,stop:snowCap(el,canvas,{theme:h.dataset.theme=='light'?'light':'dark',variation:live.size+1})})})}
+let q=0;const later=()=>{clearTimeout(q);q=setTimeout(sync,250)};
+function bulbs(host,pos){if(!host)return;const el=document.createElement('div');el.className='lights';el.setAttribute('aria-hidden','true');
+const c=['#ff4d4d','#ffc233','#3ddc84','#4aa8f0'];el.innerHTML=Array.from({length:Math.max(8,Math.floor(Math.min(innerWidth,1400)/46))},(_,i)=>`<span style="--b:${c[i%4]};--d:${(i%5)*.35}s"></span>`).join('');host[pos](el)}
+bulbs($('header'),'append');bulbs($('footer'),'prepend');bulbs($('#menu nav'),'prepend');
+const btn=document.createElement('button');btn.id='xmas';
+const paint=()=>{h.classList.toggle('xmas',on());btn.textContent=t(on()?'Vypnout vánoční výzdobu':'Zapnout vánoční výzdobu',on()?'Turn Christmas decorations off':'Turn Christmas decorations on')};
+btn.onclick=()=>{set('o_xmas',!on());paint();later()};$('footer').append(btn);paint();
+new MutationObserver(later).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open','data-p','class']});
+new MutationObserver(()=>{[...live.keys()].forEach(detach);paint();later()}).observe(h,{attributes:true,attributeFilter:['data-theme','lang']});
+later();
+// Čekací listina na nové termíny
+$('footer').insertAdjacentHTML('afterbegin',`<form class="wl" id="wl"><p><b>Dej mi vědět o nových srazech</b></p><input name="m" type="email" required placeholder="tvuj@email.cz" aria-label="E-mail"><input name="web" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px"><button class="p">Přidat mě</button><small>E-mail vidí jen správce a slouží jen k oznámení srazů. O smazání ho můžeš požádat.</small></form>`);
+let lastW=0;$('#wl').addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();const f=e.target,d=new FormData(f);
+if(d.get('web'))return;if(!fb)return toast('Zápis teď není dostupný. Zkus to za chvíli.');if(Date.now()-lastW<30000)return toast('Počkej chvíli a zkus to znovu.');
+try{await fb.auth.authStateReady?.();if(!fb.auth.currentUser)await fb.A.signInAnonymously(fb.auth);const id=fb.auth.currentUser.uid;await fb.F.setDoc(fb.F.doc(fb.db,'waitlist',id),{m:d.get('m').trim().toLowerCase(),ts:fb.F.serverTimestamp()});lastW=Date.now();f.reset();toast('Jsi na seznamu. Díky!')}catch(x){console.error(x);toast(x?.code=='permission-denied'?'Zápis odmítl server.':'Zápis se nepovedl.')}});
+$('#admin').insertAdjacentHTML('beforeend','<p><button type="button" id="wlx">Stáhnout čekací listinu (CSV)</button></p>');
+$('#wlx').onclick=async()=>{try{const r=await fb.F.getDocs(fb.F.collection(fb.db,'waitlist'));const l=document.createElement('a');l.href=URL.createObjectURL(new Blob(['\ufeffemail\r\n'+r.docs.map(x=>'"'+String(x.data().m).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join('\r\n')],{type:'text/csv'}));l.download='cekaci-listina.csv';l.click()}catch{toast('Stažení se nepovedlo.')}};
+})();
+</script>
+<style>
+@media(prefers-reduced-motion:no-preference){
+html:not(.calm) body,html:not(.calm) header,html:not(.calm) .card{transition:background-color .4s,color .4s,border-color .4s}
+html:not(.calm) :is(.card,.opt,article){transition:translate .25s,box-shadow .25s,background-color .4s}
+html:not(.calm) .gal figure{overflow:hidden;border-radius:6px}html:not(.calm) .gal img{transition:scale .6s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm){interpolate-size:allow-keywords}html:not(.calm) details::details-content{height:0;overflow:clip;transition:height .35s,content-visibility .35s allow-discrete}html:not(.calm) details[open]::details-content{height:auto}
+#toast:not(:empty){animation:tin .4s cubic-bezier(.2,1.4,.4,1)}@keyframes tin{from{opacity:0;translate:0 30px}}
+}
+@media(hover:hover){html:not(.calm) :is(.card,.opt,article):hover{translate:0 -4px;box-shadow:0 14px 28px -14px #0006}html:not(.calm) .gal figure:hover img{scale:1.07}}
+.rip{position:fixed;width:16px;height:16px;margin:-8px;border-radius:50%;background:#ffb020;pointer-events:none;z-index:40}
+.mini{position:relative;height:26px;overflow:hidden;border-bottom:2px solid #8da2bd66;margin-bottom:12px}.mini svg{position:absolute;bottom:0;left:0;width:150px;height:22px;animation:ride 14s linear infinite}
+@keyframes ride{from{left:-160px}to{left:100%}}html.calm .mini{display:none}@media(prefers-reduced-motion:reduce){.mini{display:none}}
+</style>
+<script>
+(()=>{
+const still=()=>document.documentElement.classList.contains('calm')||matchMedia('(prefers-reduced-motion:reduce)').matches;
+// Přechod mezi stránkami
+let page=document.body.dataset.p;new MutationObserver(()=>{if(document.body.dataset.p==page)return;page=document.body.dataset.p;if(still())return;
+[...document.querySelectorAll('main>section')].filter(s=>s.offsetHeight).slice(0,4).forEach((s,i)=>s.animate([{opacity:0,translate:'0 28px'},{opacity:1,translate:'0 0'}],{duration:500,delay:i*80,easing:'cubic-bezier(.2,.8,.2,1)',fill:'backwards'}))}).observe(document.body,{attributes:true,attributeFilter:['data-p']});
+// Vlnka po klepnutí
+addEventListener('pointerdown',e=>{const b=e.target.closest('button,.btn');if(!b||b.disabled||still())return;const d=document.createElement('span');d.className='rip';d.setAttribute('aria-hidden','true');d.style.left=e.clientX+'px';d.style.top=e.clientY+'px';(b.closest('dialog')||document.body).append(d);
+d.animate([{scale:0,opacity:.6},{scale:6,opacity:0}],{duration:500,easing:'ease-out'}).onfinish=()=>d.remove()},{passive:true});
+// Vláček v patičce
+$('footer').insertAdjacentHTML('afterbegin','<div class="mini" aria-hidden="true"><svg viewBox="0 0 150 22"><g fill="#4aa8f0"><rect x="0" y="4" width="44" height="13" rx="2"/><rect x="48" y="4" width="44" height="13" rx="2"/><path d="M96 4h34q14 2 18 13H96z"/></g><path stroke="#fff" stroke-width="4" stroke-dasharray="6 4" d="M5 9h34M53 9h34M101 9h26"/><g fill="#ffb020"><circle cx="9" cy="19" r="3"/><circle cx="35" cy="19" r="3"/><circle cx="57" cy="19" r="3"/><circle cx="83" cy="19" r="3"/><circle cx="106" cy="19" r="3"/><circle cx="136" cy="19" r="3"/></g></svg></div>');
+})();
+</script>
+<style>
+.sws{position:fixed;z-index:999;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));width:min(356px,calc(100vw - 32px));display:flex;flex-direction:column;gap:8px}
+.sws .sw{position:relative;right:auto;bottom:auto;width:100%;animation:none;flex:none}.sws .sw i{animation:none!important}
+</style>
+<script>
+(()=>{
+const box=document.createElement('div');box.className='sws';document.body.append(box);
+const still=()=>document.documentElement.classList.contains('calm')||matchMedia('(prefers-reduced-motion:reduce)').matches;
+const ease='cubic-bezier(.2,1.2,.3,1)';let lastAt=0,queued=0;
+// Plynulé přeskupení ostatních oznámení
+function move(change){const old=new Map([...box.children].map(e=>[e,e.getBoundingClientRect().top]));change();if(still())return;
+old.forEach((y,e)=>{const d=y-e.getBoundingClientRect().top;if(e.isConnected&&d)e.animate([{translate:`0 ${d}px`},{translate:'0 0'}],{duration:350,easing:ease})})}
+function close(el){if(el.dataset.out)return;el.dataset.out=1;const gone=()=>move(()=>el.remove());if(still())return gone();
+el.animate([{opacity:1,translate:'0 0'},{opacity:0,translate:'110% 0'}],{duration:260,easing:'ease-in',fill:'forwards'}).onfinish=gone}
+toast=function(msg,title){
+const host=$('#dlg').open?$('#dlg'):document.body;if(box.parentNode!=host)host.append(box);
+const key=(title||'')+'|'+msg;[...box.children].filter(e=>e.dataset.k==key).forEach(e=>e.remove());
+const el=document.createElement('div');el.className='sw';el.dataset.k=key;el.setAttribute('role','status');
+el.innerHTML=(title?`<strong>${esc(title)}</strong><span>${esc(msg)}</span>`:`<strong>${esc(msg)}</strong>`)+'<i></i>';
+queued=Date.now()-lastAt<120?queued+1:0;lastAt=Date.now();const wait=still()?0:queued*120;
+move(()=>{box.append(el);const open=[...box.children].filter(e=>!e.dataset.out);open.slice(0,-3).forEach(e=>e.remove())});
+if(!still()){el.animate([{opacity:0,translate:'0 100%',scale:.94},{opacity:1,translate:'0 0',scale:1}],{duration:420,delay:wait,easing:ease,fill:'backwards'});
+[...el.querySelectorAll('strong,span')].forEach((c,i)=>c.animate([{opacity:0,translate:'-18px 0'},{opacity:c.tagName=='SPAN'?.66:1,translate:'0 0'}],{duration:350,delay:wait+140+i*100,easing:'ease-out',fill:'backwards'}))}
+const bar=el.querySelector('i').animate([{scale:'1 1'},{scale:'0 1'}],{duration:4000,delay:wait,fill:'both'});bar.onfinish=()=>close(el);
+let y=null;el.onpointerenter=()=>bar.pause();el.onpointerleave=()=>{if(y==null)bar.play()};
+el.onpointerdown=e=>{y=e.clientY;el.setPointerCapture(e.pointerId);bar.pause()};
+el.onpointermove=e=>{if(y!=null)el.style.transform=`translateY(${Math.max(-6,e.clientY-y)}px)`};
+el.onpointerup=el.onpointercancel=e=>{const far=e.type=='pointerup'&&y!=null&&e.clientY-y>40;y=null;if(far)close(el);else{el.style.transform='';bar.play()}}};
+$('#dlg').addEventListener('close',()=>document.body.append(box));
+})();
+</script>
+<script>
+$('#admin').insertAdjacentHTML('beforeend','<div class="card"><label>Odhlásit e-mail z čekací listiny<input id="eu" type="email"></label><button type="button" id="eub">Odebrat ze seznamu</button></div>');
+$('#eub').onclick=async()=>{const a=$('#eu').value.trim().toLowerCase();if(!a)return;try{const hit=(await fb.F.getDocs(fb.F.collection(fb.db,'waitlist'))).docs.filter(d=>d.data().m==a);for(const d of hit)await fb.F.deleteDoc(d.ref);toast(hit.length?'Odebráno.':'Takový e-mail v seznamu není.')}catch{toast('Odebrání se nepovedlo.')}};
+</script>
 </body></html>
